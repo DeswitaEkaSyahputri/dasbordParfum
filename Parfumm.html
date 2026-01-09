@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard Penjualan Parfum Premium</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+body{margin:0;font-family:'Segoe UI',sans-serif;background:linear-gradient(135deg,#141E30,#243B55);color:#fff}
+nav{display:flex;justify-content:center;gap:18px;padding:14px;background:rgba(0,0,0,.45);backdrop-filter:blur(12px)}
+nav a{color:#ddd;text-decoration:none;font-weight:600;cursor:pointer}
+nav a.active{color:#ffd700;border-bottom:2px solid #ffd700}
+.container{max-width:1300px;margin:30px auto;padding:0 20px}
+section{display:none;animation:fade .4s}
+section.active{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1}}
+.card{background:rgba(255,255,255,.12);border-radius:18px;padding:20px;backdrop-filter:blur(15px);box-shadow:0 10px 35px rgba(0,0,0,.3)}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px}
+.card h3{margin:0;color:#ffd700;font-size:.95rem}
+.card p{font-size:1.6rem;margin-top:8px;font-weight:bold}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:20px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+input,select,button{padding:7px;border-radius:8px;border:none}
+button{cursor:pointer;background:#ffd700;font-weight:600}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{padding:10px;border-bottom:1px solid rgba(255,255,255,.15)}
+th{color:#ffd700}
+tbody tr:hover{background:rgba(255,255,255,.08)}
+footer{text-align:center;margin:30px 0;color:#ccc}
+</style>
+</head>
+
+<body>
+
+<nav>
+  <a data-page="dashboard" class="active">Dashboard</a>
+  <a data-page="executive">Executive Summary</a>
+  <a data-page="grafik">Visualisasi</a>
+  <a data-page="data">Data Penjualan</a>
+</nav>
+
+<div class="container">
+
+<section id="dashboard" class="active">
+  <div class="kpi">
+    <div class="card"><h3>Total Penjualan</h3><p id="kSales">Rp 0</p></div>
+    <div class="card"><h3>Total Transaksi</h3><p id="kTrans">0</p></div>
+    <div class="card"><h3>Rata-rata / Transaksi</h3><p id="kAvg">Rp 0</p></div>
+    <div class="card"><h3>Produk Terlaris</h3><p id="kBest">-</p></div>
+  </div>
+</section>
+
+<section id="executive">
+  <div class="card">
+    <h3>Executive Summary</h3>
+    <p id="narasi" style="line-height:1.8"></p>
+  </div>
+</section>
+
+<section id="grafik">
+  <div class="grid">
+    <div class="card"><h3>Penjualan Harian</h3><canvas id="lineChart"></canvas></div>
+    <div class="card"><h3>Kategori Parfum</h3><canvas id="pieChart"></canvas></div>
+  </div>
+  <div class="card" style="margin-top:20px">
+    <h3>Penjualan per Parfum</h3><canvas id="barChart"></canvas>
+  </div>
+</section>
+
+<section id="data">
+  <div class="card">
+    <div class="filters">
+      <input type="date" id="from">
+      <input type="date" id="to">
+      <select id="produk"></select>
+      <button onclick="applyFilter()">Filter</button>
+      <button onclick="resetFilter()">Reset</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Tanggal</th><th>Parfum</th><th>Kategori</th>
+          <th>Qty</th><th>Harga</th><th>Total</th><th>Pelanggan</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</section>
+
+</div>
+
+<footer>© 2025 Dashboard Penjualan Parfum Premium</footer>
+
+<script>
+let raw=[],filtered=[],charts=[];
+
+fetch("data_penjualan_parfum.xlsx")
+.then(r=>r.arrayBuffer())
+.then(b=>{
+  const wb=XLSX.read(b,{type:"array"});
+  raw=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+  
+  
+  raw.forEach(d=>{
+    if(typeof d.Tanggal === "number"){
+      const dt = XLSX.SSF.parse_date_code(d.Tanggal);
+      d._date = `${dt.y}-${String(dt.m).padStart(2,'0')}-${String(dt.d).padStart(2,'0')}`;
+    } else {
+      d._date = d.Tanggal;
+    }
+  });
+
+  filtered=[...raw];
+  init();
+});
+
+function rp(x){return "Rp "+Math.round(x).toLocaleString("id-ID");}
+
+function init(){
+  produk.innerHTML=`<option value="all">Semua Parfum</option>`+
+    [...new Set(raw.map(x=>x["Nama Parfum"]))].map(p=>`<option>${p}</option>`).join("");
+  renderAll();
+}
+
+function applyFilter(){
+  filtered = raw.filter(d=>{
+    return (!from.value || d._date >= from.value) &&
+           (!to.value || d._date <= to.value) &&
+           (produk.value === "all" || d["Nama Parfum"] === produk.value);
+  });
+  renderAll();
+}
+
+function resetFilter(){
+  from.value=""; to.value=""; produk.value="all";
+  filtered=[...raw];
+  renderAll();
+}
+
+function renderAll(){
+  renderKPI(); renderNarasi(); renderTable(); renderCharts();
+}
+
+function renderKPI(){
+  const total=filtered.reduce((a,b)=>a+b.Total,0);
+  kSales.innerText=rp(total);
+  kTrans.innerText=filtered.length;
+  kAvg.innerText=rp(filtered.length?total/filtered.length:0);
+  const prod={};
+  filtered.forEach(d=>prod[d["Nama Parfum"]]=(prod[d["Nama Parfum"]]||0)+d.Jumlah);
+  kBest.innerText=Object.entries(prod).sort((a,b)=>b[1]-a[1])[0]?.[0]||"-";
+}
+
+function renderNarasi(){
+  narasi.innerHTML=`Total penjualan mencapai <b>${kSales.innerText}</b> dari <b>${kTrans.innerText}</b> transaksi.
+  Produk terlaris adalah <b>${kBest.innerText}</b>.`;
+}
+
+function renderTable(){
+  tbody.innerHTML=filtered.map(d=>`
+    <tr>
+      <td>${d._date}</td>
+      <td>${d["Nama Parfum"]}</td>
+      <td>${d.Kategori}</td>
+      <td>${d.Jumlah}</td>
+      <td>${rp(d["Harga Satuan"])}</td>
+      <td>${rp(d.Total)}</td>
+      <td>${d.Pelanggan}</td>
+    </tr>`).join("");
+}
+
+function renderCharts(){
+  charts.forEach(c=>c.destroy()); charts=[];
+  const daily={},cat={},prod={};
+  filtered.forEach(d=>{
+    daily[d._date]=(daily[d._date]||0)+d.Total;
+    cat[d.Kategori]=(cat[d.Kategori]||0)+d.Total;
+    prod[d["Nama Parfum"]]=(prod[d["Nama Parfum"]]||0)+d.Total;
+  });
+  charts.push(new Chart(lineChart,{type:'line',data:{labels:Object.keys(daily),datasets:[{data:Object.values(daily),borderColor:'#ffd700',tension:.4}]},options:{plugins:{legend:{display:false}}}}));
+  charts.push(new Chart(pieChart,{type:'pie',data:{labels:Object.keys(cat),datasets:[{data:Object.values(cat)}]}}));
+  charts.push(new Chart(barChart,{type:'bar',data:{labels:Object.keys(prod),datasets:[{data:Object.values(prod),backgroundColor:'#ffd700'}]},options:{plugins:{legend:{display:false}}}}));
+}
+
+document.querySelectorAll("nav a").forEach(a=>{
+  a.onclick=()=>{
+    document.querySelectorAll("nav a").forEach(x=>x.classList.remove("active"));
+    a.classList.add("active");
+    document.querySelectorAll("section").forEach(s=>s.classList.remove("active"));
+    document.getElementById(a.dataset.page).classList.add("active");
+  }
+});
+</script>
+
+</body>
+</html>
